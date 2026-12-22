@@ -19,7 +19,7 @@ jobs:
             unzip -o RetroVerse-Release-Wrapper.zip
           fi
 
-      - name: Fix compatibility & Kotlin duplicate classes
+      - name: Fix compatibility, Kotlin & MainActivity
         run: |
           # 1. Remove API 27+ attribute for minSdk 24 compatibility
           sed -i '/windowLightNavigationBar/d' app/src/main/res/values/themes.xml
@@ -35,6 +35,16 @@ jobs:
               exclude group: 'org.jetbrains.kotlin', module: 'kotlin-stdlib-jdk8'
           }
           EOF
+
+          # 4. Fix quote typo on line 133 of MainActivity.java
+          python3 - << 'PYEOF'
+          p = "app/src/main/java/com/altamash/retroverse/MainActivity.java"
+          with open(p, "r") as f:
+              text = f.read()
+          text = text.replace('!""closed"".equals(value)', 'value == null || !value.contains("closed")')
+          with open(p, "w") as f:
+              f.write(text)
+          PYEOF
 
       - name: Set up JDK 17
         uses: actions/setup-java@v4
