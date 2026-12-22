@@ -19,12 +19,12 @@ jobs:
             unzip -o RetroVerse-Release-Wrapper.zip
           fi
 
-            - name: Fix API 24 theme & Maven Central mirror
+      - name: Fix API 24 theme & Maven Central mirror
         run: |
           sed -i '/windowLightNavigationBar/d' app/src/main/res/values/themes.xml
           sed -i '/windowLightStatusBar/d' app/src/main/res/values/themes.xml
           sed -i "s|mavenCentral()|maven { url 'https://maven-central.storage-download.googleapis.com/maven2/' }\n        mavenCentral()|g" settings.gradle
-          
+
       - name: Set up JDK 17
         uses: actions/setup-java@v4
         with:
