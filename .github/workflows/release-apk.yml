@@ -19,7 +19,7 @@ jobs:
             unzip -o RetroVerse-Release-Wrapper.zip
           fi
 
-      - name: Fix compatibility, Kotlin & MainActivity WindowInsets
+      - name: Fix compatibility, Kotlin, WindowInsets & EmulatorJS WebView origin
         run: |
           # 1. Remove API 27+ attribute for minSdk 24 compatibility
           sed -i '/windowLightNavigationBar/d' app/src/main/res/values/themes.xml
@@ -36,7 +36,24 @@ jobs:
           }
           EOF
 
-          # 4. Write crash-safe MainActivity.java with Android 15 safe-area padding
+          # 4. Add visible loading/error fallback inside EmulatorJS iframe in RetroVerse.html
+          python3 - << 'PYEOF'
+          p = "app/src/main/assets/RetroVerse.html"
+          with open(p, "r", encoding="utf-8") as f:
+              html = f.read()
+          old_div = '<body><div id="game"></div><script>'
+          new_div = '<body><div id="rvStatus" style="position:fixed;inset:0;display:flex;align-items:center;justify-content:center;color:#e2e8f0;font-family:sans-serif;font-size:14px;background:#000;z-index:5;pointer-events:none;text-align:center;padding:20px">Loading Emulator Core... (Internet required on first launch)</div><div id="game"></div><script>window.addEventListener("error",function(e){var s=document.getElementById("rvStatus");if(s){s.style.display="flex";s.innerText="Load error: "+(e.message||"Check internet connection");}});setTimeout(function(){var s=document.getElementById("rvStatus");if(s)s.style.display="none";},4500);'
+          if old_div in html:
+              html = html.replace(old_div, new_div, 1)
+          html = html.replace(
+              '<script src="https://cdn.emulatorjs.org/stable/data/loader.js"><\\/script>',
+              '<script src="https://cdn.emulatorjs.org/stable/data/loader.js" onerror="var s=document.getElementById(\'rvStatus\');if(s){s.style.display=\'flex\';s.innerText=\'Could not load EmulatorJS. Please check internet & retry.\';}"><\\/script>'
+          )
+          with open(p, "w", encoding="utf-8") as f:
+              f.write(html)
+          PYEOF
+
+          # 5. Write MainActivity.java using https://retroverse.local/ origin + Android 15 WindowInsets
           cat << 'JAVAEOF' > app/src/main/java/com/altamash/retroverse/MainActivity.java
           package com.altamash.retroverse;
 
@@ -63,6 +80,9 @@ jobs:
           import androidx.core.graphics.Insets;
           import androidx.core.view.ViewCompat;
           import androidx.core.view.WindowInsetsCompat;
+          import java.io.ByteArrayOutputStream;
+          import java.io.InputStream;
+          import java.nio.charset.StandardCharsets;
 
           public class MainActivity extends AppCompatActivity {
 
@@ -112,7 +132,7 @@ jobs:
 
                       setContentView(root);
 
-                      // Push WebView cleanly below status bar/notch and above 3-button nav bar
+                      // Android 15 edge-to-edge safe area padding
                       ViewCompat.setOnApplyWindowInsetsListener(root, (v, insets) -> {
                           Insets bars = insets.getInsets(
                                   WindowInsetsCompat.Type.systemBars() |
@@ -185,7 +205,21 @@ jobs:
                           }
                       });
 
-                      webView.loadUrl("file:///android_asset/RetroVerse.html");
+                      // Load RetroVerse.html under a real HTTPS origin so EmulatorJS blob/WASM works inside WebView
+                      try {
+                          InputStream is = getAssets().open("RetroVerse.html");
+                          ByteArrayOutputStream baos = new ByteArrayOutputStream();
+                          byte[] buffer = new byte[8192];
+                          int len;
+                          while ((len = is.read(buffer)) != -1) {
+                              baos.write(buffer, 0, len);
+                          }
+                          is.close();
+                          String html = new String(baos.toByteArray(), StandardCharsets.UTF_8);
+                          webView.loadDataWithBaseURL("https://retroverse.local/", html, "text/html", "UTF-8", null);
+                      } catch (Exception e) {
+                          webView.loadUrl("file:///android_asset/RetroVerse.html");
+                      }
 
                       getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {
                           @Override
