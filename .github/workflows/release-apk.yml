@@ -19,7 +19,7 @@ jobs:
             unzip -o RetroVerse-Release-Wrapper.zip
           fi
 
-      - name: Fix compatibility, Kotlin & MainActivity startup crash
+      - name: Fix compatibility, Kotlin & MainActivity WindowInsets
         run: |
           # 1. Remove API 27+ attribute for minSdk 24 compatibility
           sed -i '/windowLightNavigationBar/d' app/src/main/res/values/themes.xml
@@ -36,7 +36,7 @@ jobs:
           }
           EOF
 
-          # 4. Write crash-safe MainActivity.java (setContentView before WindowInsetsController + safe try/catch)
+          # 4. Write crash-safe MainActivity.java with Android 15 safe-area padding
           cat << 'JAVAEOF' > app/src/main/java/com/altamash/retroverse/MainActivity.java
           package com.altamash.retroverse;
 
@@ -54,11 +54,15 @@ jobs:
           import android.webkit.WebSettings;
           import android.webkit.WebView;
           import android.webkit.WebViewClient;
+          import android.widget.FrameLayout;
           import android.widget.TextView;
           import androidx.activity.OnBackPressedCallback;
           import androidx.activity.result.ActivityResultLauncher;
           import androidx.activity.result.contract.ActivityResultContracts;
           import androidx.appcompat.app.AppCompatActivity;
+          import androidx.core.graphics.Insets;
+          import androidx.core.view.ViewCompat;
+          import androidx.core.view.WindowInsetsCompat;
 
           public class MainActivity extends AppCompatActivity {
 
@@ -91,13 +95,32 @@ jobs:
                   super.onCreate(savedInstanceState);
 
                   try {
-                      getWindow().setStatusBarColor(Color.parseColor("#090B14"));
-                      getWindow().setNavigationBarColor(Color.parseColor("#090B14"));
+                      int bgColor = Color.parseColor("#090B14");
+                      getWindow().setStatusBarColor(bgColor);
+                      getWindow().setNavigationBarColor(bgColor);
+
+                      FrameLayout root = new FrameLayout(this);
+                      root.setBackgroundColor(bgColor);
 
                       webView = new WebView(this);
-                      webView.setBackgroundColor(Color.parseColor("#090B14"));
+                      webView.setBackgroundColor(bgColor);
                       webView.setLayerType(View.LAYER_TYPE_HARDWARE, null);
-                      setContentView(webView);
+
+                      root.addView(webView, new FrameLayout.LayoutParams(
+                              FrameLayout.LayoutParams.MATCH_PARENT,
+                              FrameLayout.LayoutParams.MATCH_PARENT));
+
+                      setContentView(root);
+
+                      // Push WebView cleanly below status bar/notch and above 3-button nav bar
+                      ViewCompat.setOnApplyWindowInsetsListener(root, (v, insets) -> {
+                          Insets bars = insets.getInsets(
+                                  WindowInsetsCompat.Type.systemBars() |
+                                  WindowInsetsCompat.Type.displayCutout());
+                          v.setPadding(bars.left, bars.top, bars.right, bars.bottom);
+                          return WindowInsetsCompat.CONSUMED;
+                      });
+                      ViewCompat.requestApplyInsets(root);
 
                       if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
                           try {
